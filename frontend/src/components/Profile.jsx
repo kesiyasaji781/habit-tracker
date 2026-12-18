@@ -1,17 +1,35 @@
-import React, { useEffect, useState } from 'react';
-import { safeFetch } from '../utils/api';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  getCachedData,
+  getProfileCacheKey,
+  safeFetch,
+  setCachedData,
+} from '../utils/api';
 
-export default function Profile() {
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+export default function Profile({ userId, onUnauthorized }) {
+  const cacheKey = userId ? getProfileCacheKey(userId) : null;
+  const cached = cacheKey ? getCachedData(cacheKey) : null;
+
+  const [profile, setProfile] = useState(cached);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
 
   useEffect(() => {
     const fetchProfile = async () => {
       try {
         const data = await safeFetch('/api/profile');
         setProfile(data);
+        setError('');
+        if (cacheKey) {
+          setCachedData(cacheKey, data);
+        }
       } catch (err) {
+        if (err.isUnauthorized && onUnauthorizedRef.current) {
+          onUnauthorizedRef.current();
+          return;
+        }
         setError(err.message);
       } finally {
         setLoading(false);
@@ -19,7 +37,7 @@ export default function Profile() {
     };
 
     fetchProfile();
-  }, []);
+  }, [cacheKey]);
 
   if (loading) {
     return (
@@ -29,7 +47,7 @@ export default function Profile() {
     );
   }
 
-  if (error) {
+  if (!profile && error) {
     return (
       <div className="dashboard-main">
         <div className="alert-banner alert-banner-error">
@@ -41,6 +59,11 @@ export default function Profile() {
 
   return (
     <div className="dashboard-main">
+      {error && (
+        <div className="alert-banner alert-banner-error" style={{ marginBottom: '1.5rem' }}>
+          <span>{error}</span>
+        </div>
+      )}
       <div className="glass-card profile-card">
         <div className="profile-avatar">
           {profile.username ? profile.username.substring(0, 2).toUpperCase() : 'U'}

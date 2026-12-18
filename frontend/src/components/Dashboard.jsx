@@ -1,12 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Check, Trash2, TrendingUp, Sparkles, Award } from 'lucide-react';
-import { safeFetch } from '../utils/api';
+import {
+  getCachedData,
+  getDashboardCacheKey,
+  safeFetch,
+  setCachedData,
+} from '../utils/api';
 
-export default function Dashboard() {
-  const [habits, setHabits] = useState([]);
-  const [stats, setStats] = useState({ total_habits: 0, completed_habits: 0, completion_rate: 0 });
-  const [analytics, setAnalytics] = useState({ labels: [], values: [] });
-  const [loading, setLoading] = useState(true);
+export default function Dashboard({ userId, onUnauthorized }) {
+  const cacheKey = userId ? getDashboardCacheKey(userId) : null;
+  const cached = cacheKey ? getCachedData(cacheKey) : null;
+
+  const [habits, setHabits] = useState(cached?.habits || []);
+  const [stats, setStats] = useState(
+    cached?.stats || { total_habits: 0, completed_habits: 0, completion_rate: 0 }
+  );
+  const [analytics, setAnalytics] = useState(
+    cached?.analytics || { labels: [], values: [] }
+  );
+  const [loading, setLoading] = useState(!cached);
+  const [syncing, setSyncing] = useState(Boolean(cached));
   const [error, setError] = useState('');
   
   // Form State
@@ -16,31 +29,54 @@ export default function Dashboard() {
   
   // Confetti particles state
   const [particles, setParticles] = useState([]);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
 
-  const fetchData = async () => {
+  const handleApiError = useCallback((err) => {
+    if (err.isUnauthorized && onUnauthorizedRef.current) {
+      onUnauthorizedRef.current();
+      return;
+    }
+    setError(err.message);
+  }, []);
+
+  const fetchData = useCallback(async () => {
+    setSyncing(true);
     try {
-      // Fetch habits and stats
-      const habitsData = await safeFetch('/api/habits');
-      setHabits(habitsData.habits);
-      setStats({
+      const [habitsData, analyticsData] = await Promise.all([
+        safeFetch('/api/habits'),
+        safeFetch('/api/analytics'),
+      ]);
+
+      const nextStats = {
         total_habits: habitsData.total_habits,
         completed_habits: habitsData.completed_habits,
-        completion_rate: habitsData.completion_rate
-      });
+        completion_rate: habitsData.completion_rate,
+      };
 
-      // Fetch weekly analytics
-      const analyticsData = await safeFetch('/api/analytics');
+      setHabits(habitsData.habits);
+      setStats(nextStats);
       setAnalytics(analyticsData);
+      setError('');
+
+      if (cacheKey) {
+        setCachedData(cacheKey, {
+          habits: habitsData.habits,
+          stats: nextStats,
+          analytics: analyticsData,
+        });
+      }
     } catch (err) {
-      setError(err.message);
+      handleApiError(err);
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
-  };
+  }, [cacheKey, handleApiError]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
   const handleAddHabit = async (e) => {
     e.preventDefault();
@@ -57,7 +93,7 @@ export default function Dashboard() {
       setDescription('');
       fetchData();
     } catch (err) {
-      setError(err.message);
+      handleApiError(err);
     }
   };
 
@@ -71,7 +107,7 @@ export default function Dashboard() {
       triggerConfetti();
       fetchData();
     } catch (err) {
-      setError(err.message);
+      handleApiError(err);
     }
   };
 
@@ -85,7 +121,7 @@ export default function Dashboard() {
 
       fetchData();
     } catch (err) {
-      setError(err.message);
+      handleApiError(err);
     }
   };
 
@@ -248,6 +284,12 @@ export default function Dashboard() {
         <div className="alert-banner alert-banner-error" style={{ marginBottom: '1.5rem', width: '100%', maxWidth: 'none' }}>
           <span>{error}</span>
           <button onClick={() => setError('')} className="btn btn-secondary btn-icon" style={{ padding: '0.2rem', borderRadius: '50%' }}>✕</button>
+        </div>
+      )}
+
+      {syncing && (
+        <div className="sync-status-row">
+          <span className="sync-pill">Syncing latest habits...</span>
         </div>
       )}
 

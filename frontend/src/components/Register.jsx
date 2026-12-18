@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { safeFetch } from '../utils/api';
 
-export default function Register({ onRegisterSuccess, onNavigate }) {
+export default function Register({ onRegisterSuccess, onNavigate, serverWaking = false }) {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [takingLong, setTakingLong] = useState(false);
+
+  useEffect(() => {
+    if (!loading) {
+      setTakingLong(false);
+      return;
+    }
+    const timer = setTimeout(() => setTakingLong(true), 3000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -88,11 +98,24 @@ export default function Register({ onRegisterSuccess, onNavigate }) {
           >
             {loading ? 'Creating Account...' : 'Sign Up'}
           </button>
+
+          {(takingLong || (serverWaking && !error)) && (
+            <p className="auth-hint">
+              Waking up the backend server — first connection after inactivity can take ~30–50s.
+            </p>
+          )}
         </form>
 
         <div className="auth-footer">
           Already have an account?
-          <a href="#" className="auth-link" onClick={() => onNavigate('login')}>
+          <a
+            href="#"
+            className="auth-link"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('login');
+            }}
+          >
             Sign in
           </a>
         </div>

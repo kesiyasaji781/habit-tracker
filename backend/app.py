@@ -162,19 +162,37 @@ def api_status():
 def api_get_habits():
     habits = Habit.query.filter_by(user_id=current_user.id).all()
     today = date.today()
-    
-    # Auto-update completed_today dynamically based on presence of logs for today
-    for habit in habits:
-        log = HabitLog.query.filter_by(habit_id=habit.id, date=today).first()
-        habit.completed_today = log is not None and log.completed
-        
-        # Check streak break: if no log yesterday AND no log today, reset streak to 0
-        yesterday = today - timedelta(days=1)
-        log_yesterday = HabitLog.query.filter_by(habit_id=habit.id, date=yesterday).first()
-        if not log_yesterday and not habit.completed_today:
-            habit.streak = 0
-            
-    db.session.commit()
+    yesterday = today - timedelta(days=1)
+
+    if habits:
+        habit_ids = [h.id for h in habits]
+        recent_logs = HabitLog.query.filter(
+            HabitLog.habit_id.in_(habit_ids),
+            HabitLog.date.in_([yesterday, today])
+        ).all()
+
+        completed_today_ids = {
+            log.habit_id for log in recent_logs if log.date == today and log.completed
+        }
+        yesterday_log_ids = {
+            log.habit_id for log in recent_logs if log.date == yesterday
+        }
+
+        dirty = False
+        # Auto-update completed_today dynamically based on presence of logs for today
+        for habit in habits:
+            is_completed_today = habit.id in completed_today_ids
+            if habit.completed_today != is_completed_today:
+                habit.completed_today = is_completed_today
+                dirty = True
+
+            # Check streak break: if no log yesterday AND no log today, reset streak to 0
+            if habit.id not in yesterday_log_ids and not is_completed_today and habit.streak != 0:
+                habit.streak = 0
+                dirty = True
+
+        if dirty:
+            db.session.commit()
 
     total_habits = len(habits)
     completed_habits = len([h for h in habits if h.completed_today])
